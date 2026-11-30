@@ -16,16 +16,19 @@ if(pkg.name!=='vizzabot-v5')throw Error('Diretório não pertence ao Vizzabot');
 const lock=join(dir,'.control-agent.lock');
 let lockFile;
 try{lockFile=await open(lock,'wx',0o600);await lockFile.writeFile(String(process.pid));}catch{throw Error('Agente já ativo ou lock antigo. Verifique os processos antes de remover o arquivo .control-agent.lock');}
-let child=null,started=0,closing=false;
+let child=null,started=0,closing=false,waState='unknown',waSuffix=null,commandsRun=0,version=String(pkg.version||''),legacy=false;
 async function rpc(name,params){
  const res=await fetch(new URL('/rest/v1/rpc/'+name,url),{method:'POST',headers:{apikey:config.key,'Content-Type':'application/json'},body:JSON.stringify(params),redirect:'error',signal:AbortSignal.timeout(10000)});
- if(!res.ok){const e=Error('API HTTP '+res.status);e.denied=[401,403].includes(res.status);throw e;}
+ if(!res.ok){const e=Error('API HTTP '+res.status);e.denied=[401,403].includes(res.status);e.missing=res.status===404;throw e;}
  const text=await res.text();return text?JSON.parse(text):null;
 }
 function alive(){return !!child&&child.exitCode===null&&child.signalCode===null;}
 async function start(){
  if(alive())return;
- const p=spawn(process.execPath,['src/index.js'],{cwd:dir,stdio:'inherit',detached:process.platform!=='win32'});
+ version=String(JSON.parse(await readFile(join(dir,'package.json'),'utf8')).version||'');
+ waState='unknown';waSuffix=null;commandsRun=0;
+ const p=spawn(process.execPath,['src/index.js'],{cwd:dir,stdio:['inherit','inherit','inherit','ipc'],detached:process.platform!=='win32',env:{...process.env,VIZZABOT_CONTROL_METRICS:'1',VIZZABOT_CONTROL_SHARE_SUFFIX:config.shareWhatsAppSuffix===true?'1':'0'}});
+ p.on('message',m=>{if(child!==p||!m||typeof m!=='object')return;if(m.type==='vizzabot-control-state'&&['unknown','connecting','connected','disconnected'].includes(m.status)){waState=m.status;if(config.shareWhatsAppSuffix===true&&/^\d{4}$/.test(m.suffix||''))waSuffix=m.suffix;}else if(m.type==='vizzabot-control-command')commandsRun=Math.min(1000000000,commandsRun+1);});
  child=p;started=Date.now();
  p.on('exit',()=>{if(child===p)child=null;});
  p.on('error',()=>{if(child===p)child=null;});
@@ -53,7 +56,13 @@ let failures=0;
 try{
  while(!closing){
   try{
-   const job=await rpc('cc_poll',{...identity,p_running:alive(),p_uptime:alive()?Math.floor((Date.now()-started)/1000):0,p_ram_total:Math.round(totalmem()/1048576),p_ram_used:Math.round((totalmem()-freemem())/1048576)});
+   const heartbeat={...identity,p_running:alive(),p_uptime:alive()?Math.floor((Date.now()-started)/1000):0,p_ram_total:Math.round(totalmem()/1048576),p_ram_used:Math.round((totalmem()-freemem())/1048576)};
+   let job;
+   if(!legacy){
+    try{job=await rpc('cc_poll_v2',{...heartbeat,p_whatsapp_state:alive()?waState:'disconnected',p_whatsapp_suffix:config.shareWhatsAppSuffix===true?waSuffix:null,p_version:version,p_commands:commandsRun});}
+    catch(e){if(!e.missing)throw e;legacy=true;console.warn('Banco ainda na versão anterior. Métricas novas indisponíveis.');}
+   }
+   if(legacy)job=await rpc('cc_poll',heartbeat);
    failures=0;
    if(job&&!closing){
     let success=false;
