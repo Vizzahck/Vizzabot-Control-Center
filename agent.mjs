@@ -44,6 +44,34 @@ async function stop(){
  for(let i=0;i<12&&alive();i++)await delay(250);
  if(alive())throw Error('Bot não encerrou');
 }
+
+async function git(args,timeout=30000){
+ return new Promise((resolve,reject)=>{
+  const p=spawn('git',args,{cwd:dir,stdio:['ignore','pipe','ignore'],env:{...process.env,GIT_TERMINAL_PROMPT:'0'},detached:process.platform!=='win32'});
+  let out='';const kill=()=>{try{if(process.platform!=='win32')process.kill(-p.pid,'SIGKILL');else p.kill('SIGKILL');}catch{}};
+  const timer=setTimeout(kill,timeout);
+  p.stdout.on('data',b=>{out+=b;if(out.length>65536)kill();});
+  p.once('error',e=>{clearTimeout(timer);reject(e);});
+  p.once('close',code=>{clearTimeout(timer);code===0?resolve(out.trim()):reject(Error('Git falhou'));});
+ });
+}
+async function updateBot(){
+ const branch='migration/v4-full';
+ if(await git(['branch','--show-current'])!==branch)throw Error('Branch incorreta');
+ if(await git(['status','--porcelain','--untracked-files=no']))throw Error('Alterações locais: atualização recusada');
+ const old=await git(['rev-parse','HEAD']);
+ await git(['fetch','--no-tags','https://github.com/Vizzahck/Vizzabot.v5.git',branch],60000);
+ const next=await git(['rev-parse','FETCH_HEAD']);
+ if(old===next)return;
+ await git(['merge-base','--is-ancestor',old,next]);
+ const changed=await git(['diff','--name-only',old,next]);
+ if(changed.split('\n').some(p=>['package.json','package-lock.json','npm-shrinkwrap.json'].includes(p)))throw Error('Dependências alteradas: instalação local necessária');
+ const wasRunning=alive();
+ await stop();
+ try{await git(['merge','--ff-only',next]);if(wasRunning&&!closing)await start();}
+ catch(e){console.warn('Atualização falhou. Confira a instalação local antes de iniciar.');throw e;}
+}
+
 async function shutdown(){
  if(closing)return;closing=true;
  try{await stop();}finally{await lockFile.close();await unlink(lock).catch(()=>{});}
@@ -70,6 +98,7 @@ try{
      if(job.action==='start')await start();
      else if(job.action==='stop')await stop();
      else if(job.action==='restart'){await stop();if(closing)throw Error('Encerrando');await start();}
+     else if(job.action==='update')await updateBot();
      else throw Error('Ação não permitida');
      success=true;
     }catch{console.warn('Ação não concluída. Verifique localmente.');}
