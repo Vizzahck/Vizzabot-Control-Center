@@ -100,8 +100,34 @@ function duration(seconds){
  const s=Math.max(0,Math.floor(Number(seconds)));
  return [Math.floor(s/86400)?Math.floor(s/86400)+'d':'',Math.floor(s%86400/3600)+'h',Math.floor(s%3600/60)+'min',s%60+'s'].filter(Boolean).join(' ');
 }
+
+function restartPanel(d){
+ const panel=text('section','','panel');panel.append(text('h2','Reinicialização programada'));
+ if(!Object.hasOwn(d,'restart_mode')){panel.append(text('p','Execute a migração 003-restart-schedule.sql no Supabase para liberar esta função.','muted'));return panel;}
+ panel.append(text('p','Próxima reinicialização: '+date(d.restart_next),'muted'));
+ const mode=document.createElement('select');mode.setAttribute('aria-label','Modo de reinicialização');
+ for(const [v,l] of [['off','Desativada'],['interval','Por intervalo'],['daily','Horário diário']])mode.append(new Option(l,v));
+ mode.value=d.restart_mode;
+ const minutes=document.createElement('input');minutes.type='number';minutes.min='30';minutes.max='10080';minutes.step='1';minutes.value=d.restart_minutes??360;minutes.setAttribute('aria-label','Intervalo em minutos');
+ const time=document.createElement('input');time.type='time';time.value=(d.restart_time||'04:00').slice(0,5);time.setAttribute('aria-label','Horário de Brasília');
+ const intervalLabel=text('label','Intervalo em minutos (60 = 1 hora)');intervalLabel.append(minutes);
+ const timeLabel=text('label','Horário de Brasília (UTC−3)');timeLabel.append(time);
+ const sync=()=>{intervalLabel.hidden=mode.value!=='interval';timeLabel.hidden=mode.value!=='daily';};mode.onchange=sync;sync();
+ const save=btn('Salvar agendamento',async()=>{
+  const n=Number(minutes.value);
+  if(mode.value==='interval'&&(!Number.isInteger(n)||n<30||n>10080))throw Error('Intervalo entre 30 e 10080 minutos.');
+  if(mode.value==='daily'&&!time.value)throw Error('Escolha um horário.');
+  await rpc('cc_set_restart',{p_id:d.id,p_mode:mode.value,p_minutes:mode.value==='interval'?n:null,p_time:mode.value==='daily'?time.value:null});
+  notice('Agendamento salvo.');await refresh();
+ },!d.enabled);save.className='primary';
+ const form=text('div','','toolbar');form.append(mode,intervalLabel,timeLabel,save);panel.append(form,text('p','O agente deve estar online. Só reinicia bots ativos; horários perdidos não são recuperados.','muted'));
+ // Preserve unsaved input during automatic refresh.
+ form.addEventListener('input',()=>{panel.dataset.dirty='true';});save.addEventListener('click',()=>{delete panel.dataset.dirty;});
+ panel.dataset.scheduleDevice=d.id;return panel;
+}
+
 function renderDeviceDetail(data){
- const root=$('device-detail-content');root.replaceChildren();
+ const root=$('device-detail-content');const draft=root.querySelector('[data-schedule-device][data-dirty]');root.replaceChildren();
  const d=(data.devices||[]).find(x=>x.id===selectedDevice);
  if(!d){root.append(text('p','Aparelho não encontrado.','muted'));return;}
  const live=online(d),v2=Number(data.schema_version)>=2;
@@ -122,10 +148,11 @@ function renderDeviceDetail(data){
  const actions=text('div','','actions'),pending=jobs.some(j=>['queued','running'].includes(j.state));
  for(const [a,label] of Object.entries(actionLabels))actions.append(btn(label,async()=>{if(!confirm(label+' '+d.label+'?'))return;await rpc('cc_enqueue',{p_id:d.id,p_action:a});notice('Ação registrada.');await refresh();},!live||pending));
  panel.append(actions);root.append(panel);
+ root.append(draft?.dataset.scheduleDevice===d.id?draft:restartPanel(d));
  const history=text('section','','panel');history.append(text('h2','Histórico recente de ações'));
  if(!jobs.length)history.append(text('p','Nenhuma ação no histórico disponível.','muted'));
  for(const j of jobs){const row=text('div','','health-alert');row.append(text('strong',actionLabels[j.action]||j.action),text('span',(status[j.state]||j.state)+' · '+date(j.created_at),'muted'));history.append(row);}
- history.append(text('p','Filtrado a partir das últimas 30 ações globais.','muted'));root.append(history);
+ history.append(text('p','Filtrado a partir do histórico global disponível.','muted'));root.append(history);
  const rental=text('section','','panel');rental.append(text('h2','Aluguéis vinculados'));
  if(!rentals.length)rental.append(text('p','Nenhum aluguel vinculado.','muted'));
  for(const r of rentals)rental.append(text('p',r.label+' · '+date(r.expires_at)+' · '+(new Date(r.expires_at)>new Date()?'Vigente':'Vencido')));
