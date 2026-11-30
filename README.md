@@ -31,3 +31,11 @@ Antes de mudar a visibilidade do repositório do bot, configure uma deploy key S
 - Sem garantia de conexão WhatsApp: estado ativo significa processo Node em execução.
 
 Antes de usar em produção, valide RLS/RPC no Supabase com conta não autorizada e chave de aparelho revogada, teste o agente em aparelho próprio, confirme o acesso SSH do Git e verifique as cotas de serviço. Nenhum secret real foi incluído.
+
+
+## Atualização 002 — Gerenciamento
+Após o schema inicial, execute migrations/002-management.sql no SQL Editor do mesmo projeto. O painel continua funcionando com o schema anterior, mas sinaliza os recursos ainda indisponíveis. Atualize o código do bot na branch migration/v4-full e o arquivo agent.mjs local antes de testar o heartbeat v2. Reinicie o agente para detectar a migração.
+
+O agente transmite estado da conexão do próprio bot, versão e contagem de comandos que retornaram do handler durante a execução atual, não nomes ou conteúdo. Para compartilhar também os quatro últimos dígitos do WhatsApp, o operador do aparelho deve acrescentar "shareWhatsAppSuffix": true ao JSON de configuração local. Por padrão isso fica desligado. Quando Baileys não fornece um identificador telefônico verificável, o final não é informado. O estado offline não equivale a desconexão confirmada do WhatsApp. Contagem de comandos é reiniciada a cada início do processo e não constitui histórico diário.
+
+O novo painel inclui filtros, renomeação, renovação manual de aluguel, avisos locais de vencimento em 7 dias, uso de RAM acima de 90%, aparelhos offline, e cancelamento de ações ainda na fila. Não interrompe ações já executadas. Vencimentos ainda são registros informativos e não alteram automaticamente o bot. Teste em aparelho autorizado, verifique o isolamento entre duas credenciais e confirme que uma conta GitHub diferente não acessa nenhuma RPC administrativa antes de disponibilizar a clientes.
