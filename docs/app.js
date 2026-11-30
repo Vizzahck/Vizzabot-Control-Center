@@ -54,7 +54,7 @@ function reset(){
 const online=d=>d.enabled&&d.last_seen&&Date.now()-new Date(d.last_seen).getTime()<45000;
 const date=v=>v?new Date(v).toLocaleString('pt-BR'):'—';
 const status={queued:'Na fila',running:'Em execução',done:'Concluída',failed:'Falhou',expired:'Expirada'};
-const actionLabels={start:'Ligar',stop:'Desligar',restart:'Reiniciar'};
+const actionLabels={start:'Ligar',stop:'Desligar',restart:'Reiniciar',update:'Atualizar bot'};
 
 function renderHealth(devices,rentals,jobs,v2){
  const summary=$('health-summary');summary.replaceChildren();
@@ -146,7 +146,7 @@ function renderDeviceDetail(data){
  panel.append(text('p','RAM corresponde ao aparelho inteiro. Comandos e tempo ativo são da execução atual, não do histórico acumulado. Dados offline podem estar desatualizados.','muted'));
  if(!v2)panel.append(text('p','Execute a migração 002-management.sql no Supabase para habilitar métricas adicionais.','muted'));
  const actions=text('div','','actions'),pending=jobs.some(j=>['queued','running'].includes(j.state));
- for(const [a,label] of Object.entries(actionLabels))actions.append(btn(label,async()=>{if(!confirm(label+' '+d.label+'?'))return;await rpc('cc_enqueue',{p_id:d.id,p_action:a});notice('Ação registrada.');await refresh();},!live||pending));
+ for(const [a,label] of Object.entries(actionLabels))actions.append(btn(label,async()=>{if(!confirm(a==='update'?'Atualizar '+d.label+' pelo GitHub? O bot poderá ficar temporariamente indisponível.':label+' '+d.label+'?'))return;await rpc('cc_enqueue',{p_id:d.id,p_action:a});notice('Ação registrada.');await refresh();},!live||pending));
  panel.append(actions);root.append(panel);
  root.append(draft?.dataset.scheduleDevice===d.id?draft:restartPanel(d));
  const history=text('section','','panel');history.append(text('h2','Histórico recente de ações'));
@@ -182,7 +182,7 @@ function render(data){
   box.append(text('p','WhatsApp: '+waLabel+(d.whatsapp_suffix?' · final '+d.whatsapp_suffix:'')+(d.bot_version?' · Vizzabot '+d.bot_version:'')+(online(d)&&d.running&&d.whatsapp_state&&d.whatsapp_state!=='unknown'?' · '+Number(d.commands_run||0)+' comandos nesta execução':''),'muted'));
   const actions=text('div','','actions');
   const pending=jobs.some(j=>j.device_id===d.id&&['queued','running'].includes(j.state));
-  for(const [a,label] of Object.entries(actionLabels))actions.append(btn(label,async()=>{if(!confirm(label+' '+d.label+'?'))return;await rpc('cc_enqueue',{p_id:d.id,p_action:a});notice('Ação registrada.');await refresh();},!online(d)||pending));
+  for(const [a,label] of Object.entries(actionLabels))actions.append(btn(label,async()=>{if(!confirm(a==='update'?'Atualizar '+d.label+' pelo GitHub? O bot poderá ficar temporariamente indisponível.':label+' '+d.label+'?'))return;await rpc('cc_enqueue',{p_id:d.id,p_action:a});notice('Ação registrada.');await refresh();},!online(d)||pending));
   if(v2)actions.append(btn('Renomear',async()=>{const label=prompt('Novo nome do aparelho',d.label)?.trim();if(!label||label.length>60)return;await rpc('cc_rename_device',{p_id:d.id,p_label:label});await refresh();}));
   if(d.enabled)actions.append(btn('Revogar acesso',async()=>{if(!confirm('Revogar este agente?'))return;await rpc('cc_revoke_device',{p_id:d.id});await refresh();}));
   const details=btn('Ver detalhes →',()=>openDevice(d.id));details.className='primary';actions.prepend(details);
