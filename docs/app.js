@@ -10,8 +10,44 @@ async function rpc(name,params={}){
  const {data,error}=await client.rpc(name,params);
  if(error)throw error;return data;
 }
+
+function view(name){
+ if(!authorized||!['overview','devices','rentals','jobs'].includes(name))return;
+ document.querySelectorAll('[data-panel]').forEach(panel=>{panel.hidden=panel.dataset.panel!==name;});
+ document.querySelectorAll('#rail [data-view]').forEach(button=>{if(button.dataset.view===name)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});
+ window.scrollTo(0,0);
+}
+function phoneIcon(){
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+ const rect=document.createElementNS(ns,'rect');for(const [k,v] of Object.entries({x:6,y:2,width:12,height:20,rx:2}))rect.setAttribute(k,v);
+ const path=document.createElementNS(ns,'path');path.setAttribute('d','M11 18h2');svg.append(rect,path);return svg;
+}
+function ramMeter(device){
+ const total=Number(device.ram_total_mb),used=Number(device.ram_used_mb);
+ const bar=text('div','','meter');bar.setAttribute('role','meter');bar.setAttribute('aria-label','Uso de RAM');
+ const pct=total>0&&Number.isFinite(used)?Math.max(0,Math.min(100,Math.round(used/total*100))):0;
+ bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(pct));
+ const fill=text('span','');fill.style.width=pct+'%';bar.append(fill);return bar;
+}
+function renderTopology(devices){
+ const nodes=$('topology-nodes');nodes.replaceChildren();
+ $('network-empty').hidden=devices.length>0;nodes.hidden=!devices.length;
+ for(const d of devices){
+  const node=text('button','','node'+(online(d)?' is-online':''));
+  node.type='button';node.title='Gerenciar '+d.label;
+  node.append(phoneIcon(),text('div',d.label,'node-name'));
+  const state=text('div','','node-state');state.append(text('span','',online(d)?'dot green':'dot'),text('span',!d.enabled?'Revogado':online(d)?d.running?'Bot ativo':'Bot parado':'Offline'));
+  node.append(state);
+  if(online(d)&&Number(d.ram_total_mb)>0){node.append(ramMeter(d),text('small','RAM '+d.ram_used_mb+' / '+d.ram_total_mb+' MB'));}
+  node.addEventListener('click',()=>{view('devices');document.getElementById('device-'+d.id)?.scrollIntoView({block:'nearest'});});
+  nodes.append(node);
+ }
+ $('sync-label').textContent='Dados atualizados às '+new Date().toLocaleTimeString('pt-BR');
+}
+
 function reset(){
- authorized=false;epoch++;clearInterval(refreshTimer);$('dashboard').hidden=true;$('login').hidden=false;$('logout').hidden=true;
+ authorized=false;epoch++;clearInterval(refreshTimer);document.body.classList.remove('signed-in');$('refresh').hidden=true;$('avatar').hidden=true;$('topology-nodes').replaceChildren();$('network-empty').hidden=false;$('sync-label').textContent='Aguardando atualização';for(const id of ['online','running','rentals-count','pending'])$(id).textContent='—';$('dashboard').hidden=true;$('login').hidden=false;$('logout').hidden=true;
  $('devices').replaceChildren();$('jobs').replaceChildren();$('rentals').replaceChildren();$('rental-device').replaceChildren(new Option('Sem aparelho',''));
  $('enroll-config').value='';if($('enroll').open)$('enroll').close();
 }
@@ -22,6 +58,7 @@ const actionLabels={start:'Ligar',stop:'Desligar',restart:'Reiniciar'};
 function render(data){
  const devices=data.devices||[],jobs=data.jobs||[],rentals=data.rentals||[];
  const names=new Map(devices.map(d=>[d.id,d.label]));
+ renderTopology(devices);
  $('online').textContent=devices.filter(online).length;
  $('running').textContent=devices.filter(d=>online(d)&&d.running).length;
  $('rentals-count').textContent=rentals.filter(r=>new Date(r.expires_at)>new Date()).length;
@@ -30,9 +67,10 @@ function render(data){
  const selected=$('rental-device').value;$('rental-device').replaceChildren(new Option('Sem aparelho',''));
  for(const d of devices){
   if(d.enabled)$('rental-device').append(new Option(d.label,d.id));
-  const box=text('div','','device');box.append(text('h3',d.label));
-  box.append(text('p',!d.enabled?'Revogado':online(d)?'● Agente online · '+(d.running?'Bot ativo':'Bot parado'):'● Offline',online(d)?'online':'offline'));
+  const box=text('div','','device');box.id='device-'+d.id;
+  const top=text('div','','device-top'),identity=text('div','','device-identity'),icon=text('div','','device-icon');icon.append(phoneIcon());identity.append(icon,text('h3',d.label));top.append(identity,text('span',!d.enabled?'Revogado':online(d)?'● Agente online · '+(d.running?'Bot ativo':'Bot parado'):'● Offline',online(d)?'online':'offline'));box.append(top);
   box.append(text('p','Último contato: '+date(d.last_seen)+' · RAM do aparelho: '+d.ram_used_mb+' / '+d.ram_total_mb+' MB · Tempo do processo: '+Math.floor(d.uptime_seconds/60)+' min','muted'));
+  if(online(d)&&Number(d.ram_total_mb)>0)box.append(ramMeter(d));
   const actions=text('div','','actions');
   const pending=jobs.some(j=>j.device_id===d.id&&['queued','running'].includes(j.state));
   for(const [a,label] of Object.entries(actionLabels))actions.append(btn(label,async()=>{if(!confirm(label+' '+d.label+'?'))return;await rpc('cc_enqueue',{p_id:d.id,p_action:a});notice('Ação registrada.');await refresh();},!online(d)||pending));
@@ -62,7 +100,7 @@ async function check(){
  try{
   const data=await rpc('cc_overview');
   if(current!==epoch)return;
-  authorized=true;$('login').hidden=true;$('logout').hidden=false;$('dashboard').hidden=false;notice('');render(data);
+  authorized=true;document.body.classList.add('signed-in');$('login').hidden=true;$('logout').hidden=false;$('refresh').hidden=false;$('avatar').hidden=false;$('dashboard').hidden=false;notice('');view('overview');render(data);
   refreshTimer=setInterval(refresh,15000);
  }catch{notice('Conta não autorizada ou banco ainda não configurado.');$('logout').hidden=false;}
 }
@@ -72,6 +110,9 @@ try{
  client=createClient(SUPABASE_URL,SUPABASE_PUBLIC_KEY,{auth:{flowType:'pkce',storage:sessionStorage,persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
  $('signin').onclick=async()=>{const {error}=await client.auth.signInWithOAuth({provider:'github',options:{redirectTo:location.origin+location.pathname,scopes:'read:user'}});if(error)notice(errorMessage(error));};
  $('logout').onclick=async()=>{reset();await client.auth.signOut();notice('Sessão encerrada.');};
+ $('rail-logout').onclick=()=>$('logout').click();
+ $('refresh').onclick=()=>refresh();
+ document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>view(b.dataset.view)));
  $('device-form').onsubmit=async e=>{e.preventDefault();if(!authorized)return;try{
   const d=await rpc('cc_register_device',{p_label:$('device-label').value.trim()});$('device-label').value='';
   $('enroll-config').value=JSON.stringify({url:SUPABASE_URL,key:SUPABASE_PUBLIC_KEY,id:d.id,token:d.token},null,2);$('enroll').showModal();await refresh();
