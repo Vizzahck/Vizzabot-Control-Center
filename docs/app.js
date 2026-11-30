@@ -95,6 +95,20 @@ function openDevice(id){
  selectedDevice=id;
  if(lastData){renderDeviceDetail(lastData);view('device-detail');}
 }
+function liveUptime(d){
+ if(!online(d))return '—';
+ if(!d.running)return duration(0);
+ if(d.uptime_seconds==null||!Number.isFinite(Number(d.uptime_seconds)))return '—';
+ return duration(Number(d.uptime_seconds)+Math.max(0,Math.floor((Date.now()-new Date(d.last_seen).getTime())/1000)));
+}
+function tickUptime(){
+ if(!authorized||!lastData)return;
+ for(const el of document.querySelectorAll('[data-live-uptime]')){
+  const d=(lastData.devices||[]).find(x=>x.id===el.dataset.liveUptime);
+  if(d)el.textContent=liveUptime(d);
+ }
+}
+setInterval(tickUptime,1000);
 function duration(seconds){
  if(seconds==null||!Number.isFinite(Number(seconds)))return '—';
  const s=Math.max(0,Math.floor(Number(seconds)));
@@ -138,8 +152,8 @@ function renderDeviceDetail(data){
  const wa=!live?'Não verificado':!d.running?'Bot parado':({connected:'Conectado',connecting:'Conectando',disconnected:'Desconectado'}[d.whatsapp_state]||'Não informado');
  const known=v2&&live&&d.running&&['connected','connecting','disconnected'].includes(d.whatsapp_state);
  const ram=d.ram_total_mb>0&&d.ram_used_mb!=null?d.ram_used_mb+' / '+d.ram_total_mb+' MB':'—';
- for(const [label,value] of [['Comandos nesta execução',known&&d.commands_run!=null?Number(d.commands_run).toLocaleString('pt-BR'):'—'],['Tempo do processo',live?duration(d.uptime_seconds):'—'],['RAM do aparelho',ram],['WhatsApp',wa],['Versão do bot',d.bot_version||'—'],['Último contato',date(d.last_seen)],['Processo',live?(d.running?'Ativo':'Parado'):'Não verificado'],['Final do número',d.whatsapp_suffix||'Não compartilhado']]){
-  const cell=text('div','','metric'),info=text('div','');info.append(text('small',label),text('strong',value));cell.append(info);grid.append(cell);
+ for(const [label,value] of [['Comandos nesta execução',known&&d.commands_run!=null?Number(d.commands_run).toLocaleString('pt-BR'):'—'],['Tempo do processo',liveUptime(d)],['RAM do aparelho',ram],['WhatsApp',wa],['Versão do bot',d.bot_version||'—'],['Último contato',date(d.last_seen)],['Processo',live?(d.running?'Ativo':'Parado'):'Não verificado'],['Final do número',d.whatsapp_suffix||'Não compartilhado']]){
+  const cell=text('div','','metric'),info=text('div','');const val=text('strong',value);if(label==='Tempo do processo')val.dataset.liveUptime=d.id;info.append(text('small',label),val);cell.append(info);grid.append(cell);
  }
  panel.append(grid);
  if(d.ram_total_mb>0)panel.append(ramMeter(d));
@@ -176,7 +190,7 @@ function render(data){
   if(!deviceMatches(d))continue;
   const box=text('div','','device');box.id='device-'+d.id;
   const top=text('div','','device-top'),identity=text('div','','device-identity'),icon=text('div','','device-icon');icon.append(phoneIcon());identity.append(icon,text('h3',d.label));top.append(identity,text('span',!d.enabled?'Revogado':online(d)?'● Agente online · '+(d.running?'Bot ativo':'Bot parado'):'● Offline',online(d)?'online':'offline'));box.append(top);
-  box.append(text('p','Último contato: '+date(d.last_seen)+' · RAM do aparelho: '+d.ram_used_mb+' / '+d.ram_total_mb+' MB · Tempo do processo: '+Math.floor(d.uptime_seconds/60)+' min','muted'));
+  const summary=text('p','Último contato: '+date(d.last_seen)+' · RAM do aparelho: '+d.ram_used_mb+' / '+d.ram_total_mb+' MB · Tempo do processo: ','muted');const clock=text('span',liveUptime(d));clock.dataset.liveUptime=d.id;summary.append(clock);box.append(summary);
   if(online(d)&&Number(d.ram_total_mb)>0)box.append(ramMeter(d));
   const waLabel=!online(d)?'Última sessão não verificada':!d.running?'Bot parado':({connected:'Conectado',connecting:'Conectando',disconnected:'Desconectado',unknown:'Não informado'}[d.whatsapp_state]||'Não informado');
   box.append(text('p','WhatsApp: '+waLabel+(d.whatsapp_suffix?' · final '+d.whatsapp_suffix:'')+(d.bot_version?' · Vizzabot '+d.bot_version:'')+(online(d)&&d.running&&d.whatsapp_state&&d.whatsapp_state!=='unknown'?' · '+Number(d.commands_run||0)+' comandos nesta execução':''),'muted'));
