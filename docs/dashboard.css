@@ -7,3 +7,30 @@ main{width:100%;min-width:0;max-width:1600px;margin:0 auto;padding:36px 36px 24p
 @media(max-width:760px){:root{--rail:46px;--top:50px}header{padding:0 10px}.crumbs .slash,.crumbs .project-crumb,.environment{display:none}.nav-btn{width:33px;height:37px}#rail{padding:10px 6px}.nav-btn[aria-current="page"]:before{left:-7px}main{padding:22px 13px}.overview-grid{grid-template-columns:1fr;gap:20px;min-height:0}.overview-copy{padding:0}.topology{min-height:330px}.metrics{margin:23px 0}.metric{gap:8px}.metric strong{font-size:21px}.page-head{align-items:flex-start;margin-bottom:20px}.panel{padding:14px}.page-head h1{font-size:24px}.header-actions .avatar{display:none}.toolbar{align-items:stretch}.toolbar>*{min-width:0;flex:1}.project-title{font-size:26px}.overview-footer{margin-top:20px}#login{margin-top:9vh;padding:24px}}
 
 #health-panel{margin-top:26px}#health-panel .metrics{grid-template-columns:repeat(4,minmax(0,1fr));margin:20px 0;gap:14px}#health-panel .metric{padding:12px;border:1px solid var(--line);border-radius:7px;background:#191e1a}.health-alert{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid var(--line);font-size:12px}.health-alert strong{font-weight:550;color:#d9b583}.health-alert span{text-align:right;overflow-wrap:anywhere}.actions td{white-space:nowrap}#schema-warning{margin-top:16px;color:#d9b583}@media(max-width:760px){#health-panel .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.health-alert{align-items:flex-start}.health-alert span{max-width:55%}}
+
+/* Device detail: compact, responsive control surface */
+[data-panel="device-detail"]>.page-head{align-items:center;flex-wrap:wrap;margin-bottom:18px}
+#device-detail-content{display:grid;gap:16px;min-width:0}
+#device-detail-content>.page-head{margin:0;padding:4px 0 2px;align-items:center;flex-wrap:wrap}
+#device-detail-content>.page-head span{font-size:12px;font-weight:600}
+#device-detail-content>.panel{margin:0;border-radius:14px;padding:20px;background:#171b18}
+#device-detail-content .metrics{margin:0 0 18px;gap:10px;grid-template-columns:repeat(4,minmax(0,1fr))}
+#device-detail-content .metric{align-items:flex-start;background:#101612;border:1px solid #29372e;border-radius:10px;padding:14px;min-height:90px}
+#device-detail-content .metric>div{min-width:0;width:100%}
+#device-detail-content .metric small{font:11px/1.4 system-ui,sans-serif;text-transform:none;letter-spacing:0;margin-bottom:9px}
+#device-detail-content .metric strong{display:block;font-size:19px;overflow-wrap:anywhere;line-height:1.35}
+#device-detail-content .metric:nth-child(-n+2) strong{color:#77dfa7}
+#device-detail-content .meter{height:7px}
+#device-detail-content p.muted{font-size:12px;line-height:1.6;margin:12px 0}
+#device-detail-content .actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:18px}
+#device-detail-content .actions button{min-height:44px;padding:9px 8px;border-radius:8px}
+#device-detail-content .actions button:last-child{background:#203b2c;border-color:#376c4c;color:#a9e9c2}
+#device-detail-content [data-schedule-device] .toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:12px;margin:18px 0 0}
+#device-detail-content [data-schedule-device] .toolbar label{display:grid;gap:7px;color:var(--muted);font-size:12px;min-width:0}
+#device-detail-content [data-schedule-device] .toolbar input,#device-detail-content [data-schedule-device] .toolbar select{width:100%;min-width:0;min-height:44px}
+#device-detail-content [data-schedule-device] .toolbar button{grid-column:1/-1;min-height:44px;border-radius:8px}
+#device-detail-content .health-alert{padding:14px 0;gap:8px}
+#device-detail-content .health-alert strong{color:var(--fg)}
+#device-detail-content h2{margin-bottom:12px}
+@media(max-width:1050px){#device-detail-content .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){#device-detail-content>.panel{padding:13px}#device-detail-content .metric{padding:11px;min-height:78px}#device-detail-content .metric strong{font-size:16px}#device-detail-content .actions{grid-template-columns:repeat(2,minmax(0,1fr))}#device-detail-content [data-schedule-device] .toolbar{grid-template-columns:minmax(0,1fr)}#device-detail-content [data-schedule-device] .toolbar input,#device-detail-content [data-schedule-device] .toolbar select{font-size:16px}#device-detail-content .health-alert span{max-width:65%}}
