@@ -3,7 +3,7 @@ import {SUPABASE_URL,SUPABASE_PUBLIC_KEY} from './config.js';
 const $=id=>document.getElementById(id);
 const notice=t=>$('notice').textContent=t;
 const errorMessage=e=>e?.message||'Operação indisponível.';
-let client,refreshTimer,refreshing=false,authorized=false,epoch=0;
+let client,refreshTimer,refreshing=false,authorized=false,epoch=0,lastData=null;
 const text=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=String(value??'—');if(cls)e.className=cls;return e;};
 const btn=(label,fn,disabled=false)=>{const b=text('button',label);b.type='button';b.disabled=disabled;b.addEventListener('click',async()=>{b.disabled=true;try{await fn();}catch(e){notice(errorMessage(e));}finally{b.disabled=disabled;}});return b;};
 async function rpc(name,params={}){
@@ -47,7 +47,7 @@ function renderTopology(devices){
 }
 
 function reset(){
- authorized=false;epoch++;clearInterval(refreshTimer);document.body.classList.remove('signed-in');$('refresh').hidden=true;$('avatar').hidden=true;$('topology-nodes').replaceChildren();$('network-empty').hidden=false;$('sync-label').textContent='Aguardando atualização';for(const id of ['online','running','rentals-count','pending'])$(id).textContent='—';$('dashboard').hidden=true;$('login').hidden=false;$('logout').hidden=true;
+ authorized=false;lastData=null;epoch++;clearInterval(refreshTimer);$('health-summary').replaceChildren();$('health-alerts').replaceChildren();$('device-search').value='';$('device-filter').value='all';$('job-filter').value='all';document.body.classList.remove('signed-in');$('refresh').hidden=true;$('avatar').hidden=true;$('topology-nodes').replaceChildren();$('network-empty').hidden=false;$('sync-label').textContent='Aguardando atualização';for(const id of ['online','running','rentals-count','pending'])$(id).textContent='—';$('dashboard').hidden=true;$('login').hidden=false;$('logout').hidden=true;
  $('devices').replaceChildren();$('jobs').replaceChildren();$('rentals').replaceChildren();$('rental-device').replaceChildren(new Option('Sem aparelho',''));
  $('enroll-config').value='';if($('enroll').open)$('enroll').close();
 }
@@ -55,10 +55,47 @@ const online=d=>d.enabled&&d.last_seen&&Date.now()-new Date(d.last_seen).getTime
 const date=v=>v?new Date(v).toLocaleString('pt-BR'):'—';
 const status={queued:'Na fila',running:'Em execução',done:'Concluída',failed:'Falhou',expired:'Expirada'};
 const actionLabels={start:'Ligar',stop:'Desligar',restart:'Reiniciar'};
+
+function renderHealth(devices,rentals,jobs,v2){
+ const summary=$('health-summary');summary.replaceChildren();
+ const wa=devices.filter(d=>online(d)&&d.running&&d.whatsapp_state==='connected').length;
+ const known=devices.filter(d=>online(d)&&d.running&&['connected','connecting','disconnected'].includes(d.whatsapp_state)).length;
+ const usage=devices.filter(d=>online(d)&&d.running&&d.whatsapp_state&&d.whatsapp_state!=='unknown').reduce((n,d)=>n+Number(d.commands_run||0),0);
+ const expiring=rentals.filter(r=>{const t=new Date(r.expires_at).getTime()-Date.now();return t>0&&t<=7*86400000;});
+ const expired=rentals.filter(r=>new Date(r.expires_at)<=new Date());
+ for(const [label,value] of [['WhatsApp conectado',known?wa:'—'],['Comandos nesta execução',known?usage:'—'],['Vencem em 7 dias',expiring.length],['Aluguéis vencidos',expired.length]]){
+  const cell=text('div','','metric'),info=text('div','');info.append(text('small',label),text('strong',value));cell.append(info);summary.append(cell);
+ }
+ const alerts=$('health-alerts');alerts.replaceChildren();
+ const entries=[];
+ for(const d of devices.filter(x=>x.enabled)){
+  if(!online(d)&&d.last_seen)entries.push(['Aparelho offline',d.label]);
+  if(online(d)&&d.running&&d.whatsapp_state==='disconnected')entries.push(['WhatsApp desconectado',d.label]);
+  if(online(d)&&Number(d.ram_total_mb)>0&&d.ram_used_mb/d.ram_total_mb>=.9)entries.push(['RAM acima de 90%',d.label]);
+ }
+ for(const r of expired)entries.push(['Aluguel vencido',r.label]);
+ for(const r of expiring)entries.push(['Vencimento próximo',r.label+' · '+date(r.expires_at)]);
+ if(!entries.length)alerts.append(text('p','Nenhum alerta nos dados disponíveis.','muted'));
+ for(const [label,detail] of entries.slice(0,40)){const item=text('div','','health-alert');item.append(text('strong',label),text('span',detail,'muted'));alerts.append(item);}
+ $('schema-warning').hidden=v2;
+}
+function deviceMatches(d){
+ const q=$('device-search').value.trim().toLowerCase(),f=$('device-filter').value;
+ if(q&&!String(d.label+' '+(d.whatsapp_suffix||'')).toLowerCase().includes(q))return false;
+ return f==='all'||f==='online'&&online(d)||f==='offline'&&d.enabled&&!online(d)||f==='running'&&online(d)&&d.running||f==='revoked'&&!d.enabled;
+}
+const validDate=s=>{
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(s||''))return null;
+ const d=new Date(s+'T23:59:59');
+ return Number.isFinite(d.getTime())&&d>new Date()?d.toISOString():null;
+};
+
 function render(data){
+ lastData=data;
+ const v2=Number(data.schema_version)>=2;
  const devices=data.devices||[],jobs=data.jobs||[],rentals=data.rentals||[];
  const names=new Map(devices.map(d=>[d.id,d.label]));
- renderTopology(devices);
+ renderTopology(devices);renderHealth(devices,rentals,jobs,v2);
  $('online').textContent=devices.filter(online).length;
  $('running').textContent=devices.filter(d=>online(d)&&d.running).length;
  $('rentals-count').textContent=rentals.filter(r=>new Date(r.expires_at)>new Date()).length;
@@ -67,25 +104,29 @@ function render(data){
  const selected=$('rental-device').value;$('rental-device').replaceChildren(new Option('Sem aparelho',''));
  for(const d of devices){
   if(d.enabled)$('rental-device').append(new Option(d.label,d.id));
+  if(!deviceMatches(d))continue;
   const box=text('div','','device');box.id='device-'+d.id;
   const top=text('div','','device-top'),identity=text('div','','device-identity'),icon=text('div','','device-icon');icon.append(phoneIcon());identity.append(icon,text('h3',d.label));top.append(identity,text('span',!d.enabled?'Revogado':online(d)?'● Agente online · '+(d.running?'Bot ativo':'Bot parado'):'● Offline',online(d)?'online':'offline'));box.append(top);
   box.append(text('p','Último contato: '+date(d.last_seen)+' · RAM do aparelho: '+d.ram_used_mb+' / '+d.ram_total_mb+' MB · Tempo do processo: '+Math.floor(d.uptime_seconds/60)+' min','muted'));
   if(online(d)&&Number(d.ram_total_mb)>0)box.append(ramMeter(d));
+  const waLabel=!online(d)?'Última sessão não verificada':!d.running?'Bot parado':({connected:'Conectado',connecting:'Conectando',disconnected:'Desconectado',unknown:'Não informado'}[d.whatsapp_state]||'Não informado');
+  box.append(text('p','WhatsApp: '+waLabel+(d.whatsapp_suffix?' · final '+d.whatsapp_suffix:'')+(d.bot_version?' · Vizzabot '+d.bot_version:'')+(online(d)&&d.running&&d.whatsapp_state&&d.whatsapp_state!=='unknown'?' · '+Number(d.commands_run||0)+' comandos nesta execução':''),'muted'));
   const actions=text('div','','actions');
   const pending=jobs.some(j=>j.device_id===d.id&&['queued','running'].includes(j.state));
   for(const [a,label] of Object.entries(actionLabels))actions.append(btn(label,async()=>{if(!confirm(label+' '+d.label+'?'))return;await rpc('cc_enqueue',{p_id:d.id,p_action:a});notice('Ação registrada.');await refresh();},!online(d)||pending));
+  if(v2)actions.append(btn('Renomear',async()=>{const label=prompt('Novo nome do aparelho',d.label)?.trim();if(!label||label.length>60)return;await rpc('cc_rename_device',{p_id:d.id,p_label:label});await refresh();}));
   if(d.enabled)actions.append(btn('Revogar acesso',async()=>{if(!confirm('Revogar este agente?'))return;await rpc('cc_revoke_device',{p_id:d.id});await refresh();}));
   box.append(actions);out.append(box);
  }
- if(!devices.length)out.append(text('p','Nenhum aparelho cadastrado.','muted'));
+ if(!out.children.length)out.append(text('p',devices.length?'Nenhum aparelho corresponde ao filtro.':'Nenhum aparelho cadastrado.','muted'));
  $('rental-device').value=selected;
  $('rentals').replaceChildren();
  for(const r of rentals){
   const tr=document.createElement('tr');for(const v of [r.label,names.get(r.device_id)||'—',date(r.expires_at),new Date(r.expires_at)>new Date()?'Vigente':'Vencido'])tr.append(text('td',v));
-  const td=document.createElement('td');td.append(btn('Excluir',async()=>{if(!confirm('Excluir este registro de aluguel?'))return;await rpc('cc_remove_rental',{p_id:r.id});await refresh();}));tr.append(td);$('rentals').append(tr);
+  const td=document.createElement('td');td.className='actions';if(v2)td.append(btn('Renovar',async()=>{const value=prompt('Novo vencimento (AAAA-MM-DD)');if(value===null)return;const expiry=validDate(value);if(!expiry)throw Error('Informe uma data futura válida.');await rpc('cc_renew_rental',{p_id:r.id,p_expires:expiry});await refresh();}));td.append(btn('Excluir',async()=>{if(!confirm('Excluir este registro de aluguel?'))return;await rpc('cc_remove_rental',{p_id:r.id});await refresh();}));tr.append(td);$('rentals').append(tr);
  }
  $('jobs').replaceChildren();
- for(const j of jobs){const tr=document.createElement('tr');for(const v of [names.get(j.device_id)||'—',actionLabels[j.action]||j.action,status[j.state]||j.state,date(j.created_at)])tr.append(text('td',v));$('jobs').append(tr);}
+ for(const j of jobs){if($('job-filter').value!=='all'&&$('job-filter').value!==j.state)continue;const tr=document.createElement('tr');for(const v of [names.get(j.device_id)||'—',actionLabels[j.action]||j.action,status[j.state]||j.state,date(j.created_at)])tr.append(text('td',v));const td=document.createElement('td');if(v2&&j.state==='queued')td.append(btn('Cancelar',async()=>{if(!confirm('Cancelar ação ainda na fila?'))return;const ok=await rpc('cc_cancel_job',{p_id:j.id});notice(ok?'Ação cancelada.':'A ação já saiu da fila.');await refresh();}));tr.append(td);$('jobs').append(tr);}
 }
 async function refresh(){
  if(refreshing||!authorized)return;refreshing=true;const current=epoch;
@@ -112,6 +153,7 @@ try{
  $('logout').onclick=async()=>{reset();await client.auth.signOut();notice('Sessão encerrada.');};
  $('rail-logout').onclick=()=>$('logout').click();
  $('refresh').onclick=()=>refresh();
+ for(const id of ['device-search','device-filter','job-filter'])$(id).addEventListener(id==='device-search'?'input':'change',()=>{if(authorized&&lastData)render(lastData);});
  document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>view(b.dataset.view)));
  $('device-form').onsubmit=async e=>{e.preventDefault();if(!authorized)return;try{
   const d=await rpc('cc_register_device',{p_label:$('device-label').value.trim()});$('device-label').value='';
