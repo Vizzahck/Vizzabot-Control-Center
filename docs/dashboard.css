@@ -124,3 +124,8 @@ button svg{width:17px;height:17px}
  .monitor-value{font-size:22px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
+
+/* Installed app respects the system status bar and display cutouts. */
+@media(display-mode:standalone){#install-app{display:none!important}header{padding-top:env(safe-area-inset-top);height:calc(var(--top) + env(safe-area-inset-top))}#notice:not(:empty){top:calc(var(--top) + env(safe-area-inset-top) + 8px)}}
+#install-app{font-size:12px;color:#a8f1c7;background:#1b3527;border-color:#38674d;white-space:nowrap;padding:7px 10px}
+@media(max-width:360px){#install-app{font-size:11px;padding:6px}header{padding-inline:8px}.header-actions{gap:5px}}

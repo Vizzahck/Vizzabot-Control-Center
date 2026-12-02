@@ -1,13 +1,20 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; connect-src https://*.supabase.co https://cdn.jsdelivr.net; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Vizzabot • Control Center</title><link rel="stylesheet" href="./dashboard.css?v=20261202-monitor">
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#111914">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Vizzabot">
+<link rel="icon" type="image/png" href="./icons/icon-192.png">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
+<title>Vizzabot • Control Center</title><link rel="stylesheet" href="./dashboard.css?v=20261202-pwa">
 </head>
 <body>
-<header><div class="crumbs"><div class="brand"><svg class="brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 3 14h8l-1 8 11-13h-9z" fill="currentColor" stroke="none"/></svg><strong>Vizzabot</strong></div><span class="slash">/</span><span class="project-crumb">Control Center</span><span class="environment">ADMIN</span></div><div class="header-actions"><button id="refresh" class="icon-btn" title="Atualizar dados" aria-label="Atualizar dados" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7a9 9 0 0 0-15-2L3 8m0-5v5h5m-4 9a9 9 0 0 0 15 2l2-3m0 5v-5h-5"/></svg></button><button id="logout" hidden>Sair</button><span class="avatar" id="avatar" hidden>V</span></div></header>
+<header><div class="crumbs"><div class="brand"><svg class="brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 3 14h8l-1 8 11-13h-9z" fill="currentColor" stroke="none"/></svg><strong>Vizzabot</strong></div><span class="slash">/</span><span class="project-crumb">Control Center</span><span class="environment">ADMIN</span></div><div class="header-actions"><button type="button" id="install-app" hidden>Instalar app</button><button id="refresh" class="icon-btn" title="Atualizar dados" aria-label="Atualizar dados" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7a9 9 0 0 0-15-2L3 8m0-5v5h5m-4 9a9 9 0 0 0 15 2l2-3m0 5v-5h-5"/></svg></button><button id="logout" hidden>Sair</button><span class="avatar" id="avatar" hidden>V</span></div></header>
 <div id="shell">
 <nav id="rail" aria-label="Navegação administrativa"><button type="button" class="nav-btn" data-view="overview" aria-label="Visão geral" title="Visão geral" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3z"/><path d="M9 20v-7h6v7"/></svg></button><button type="button" class="nav-btn" data-view="devices" aria-label="Aparelhos" title="Aparelhos" ><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg></button><button type="button" class="nav-btn" data-view="rentals" aria-label="Aluguéis" title="Aluguéis" ><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-12 5h6"/></svg></button><button type="button" class="nav-btn" data-view="jobs" aria-label="Histórico" title="Histórico" ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 1 3 7M3 5v7h7m2-5v5l4 2"/></svg></button><div class="nav-divider"></div><button type="button" class="nav-btn nav-bottom" id="rail-logout" title="Sair" aria-label="Sair"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3H4v18h6m-1-9h12m-5-5 5 5-5 5"/></svg></button></nav>
 <main><p id="notice" role="status" class="muted"></p>
@@ -26,4 +33,4 @@
 <section data-panel="jobs" hidden><div class="page-head"><div><div class="eyebrow">Gerenciamento / Operações</div><h1>Histórico de ações</h1><p class="subtitle">Últimas ações administrativas registradas pelo painel.</p></div></div><section class="panel"><div class="toolbar"><select id="job-filter" aria-label="Filtrar histórico"><option value="all">Todas as ações</option><option value="queued">Na fila</option><option value="running">Em execução</option><option value="done">Concluídas</option><option value="failed">Falhas</option><option value="expired">Expiradas ou canceladas</option></select></div><div class="table-wrap"><table><thead><tr><th>Aparelho</th><th>Ação</th><th>Estado</th><th>Data</th><th>Operações</th></tr></thead><tbody id="jobs"></tbody></table></div></section></section>
 </section>
 <dialog id="enroll"><h2>Credencial do aparelho</h2><p>Copie a configuração para o arquivo privado ~/.vizzabot-control.json no aparelho autorizado. A credencial é exibida uma única vez. Nunca publique no GitHub.</p><textarea id="enroll-config" readonly></textarea><div class="actions"><button id="copy">Copiar configuração</button><button id="close-enroll">Fechar</button></div></dialog>
-</main></div><script type="module" src="./app.js?v=20261202-monitor"></script></body></html>
+</main></div><script type="module" src="./app.js?v=20261202-monitor"></script><script defer src="./install-app.js?v=1"></script></body></html>
