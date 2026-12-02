@@ -47,7 +47,7 @@ function renderTopology(devices){
 }
 
 function reset(){
- authorized=false;lastData=null;selectedDevice=null;$('device-detail-content')?.replaceChildren();epoch++;clearInterval(refreshTimer);$('health-summary').replaceChildren();$('health-alerts').replaceChildren();$('device-search').value='';$('device-filter').value='all';$('job-filter').value='all';document.body.classList.remove('signed-in');$('refresh').hidden=true;$('avatar').hidden=true;$('topology-nodes').replaceChildren();$('network-empty').hidden=false;$('sync-label').textContent='Aguardando atualização';for(const id of ['online','running','rentals-count','pending'])$(id).textContent='—';$('dashboard').hidden=true;$('login').hidden=false;$('logout').hidden=true;
+ authorized=false;lastData=null;selectedDevice=null;samples.clear();busyDevices.clear();jobDevice='all';$('device-detail-content')?.replaceChildren();epoch++;clearInterval(refreshTimer);$('health-summary').replaceChildren();$('health-alerts').replaceChildren();$('device-search').value='';$('device-filter').value='all';$('job-filter').value='all';document.body.classList.remove('signed-in');$('refresh').hidden=true;$('avatar').hidden=true;$('topology-nodes').replaceChildren();$('network-empty').hidden=false;$('sync-label').textContent='Aguardando atualização';for(const id of ['online','running','rentals-count','pending'])$(id).textContent='—';$('dashboard').hidden=true;$('login').hidden=false;$('logout').hidden=true;
  $('devices').replaceChildren();$('jobs').replaceChildren();$('rentals').replaceChildren();$('rental-device').replaceChildren(new Option('Sem aparelho',''));
  $('enroll-config').value='';if($('enroll').open)$('enroll').close();
 }
@@ -115,10 +115,104 @@ function duration(seconds){
  return [Math.floor(s/86400)?Math.floor(s/86400)+'d':'',Math.floor(s%86400/3600)+'h',Math.floor(s%3600/60)+'min',s%60+'s'].filter(Boolean).join(' ');
 }
 
+
+const samples=new Map();
+const busyDevices=new Set();
+let sortDevices='status';
+let jobDevice='all';
+function collectSamples(devices){
+ const ids=new Set(devices.map(d=>d.id));
+ for(const id of samples.keys())if(!ids.has(id))samples.delete(id);
+ for(const d of devices){
+  if(!online(d)||!(Number(d.ram_total_mb)>0)||d.ram_used_mb==null)continue;
+  const at=Date.parse(d.last_seen),pct=Math.max(0,Math.min(100,100*Number(d.ram_used_mb)/Number(d.ram_total_mb)));
+  if(!Number.isFinite(at)||!Number.isFinite(pct))continue;
+  const list=samples.get(d.id)||[];
+  if(!list.length||list.at(-1).at<at)list.push({at,pct});
+  samples.set(d.id,list.filter(s=>s.at>=Date.now()-1800000).slice(-120));
+ }
+}
+function pill(label,kind=''){return text('span',label,'state-pill '+kind);}
+function ramPercent(d){return Number(d.ram_total_mb)>0&&d.ram_used_mb!=null?Math.max(0,Math.min(100,Math.round(100*Number(d.ram_used_mb)/Number(d.ram_total_mb)))):null;}
+function actionBlocked(d,a,jobs){
+ return !online(d)||busyDevices.has(d.id)||jobs.some(j=>j.device_id===d.id&&['queued','running'].includes(j.state))||(a==='start'&&d.running)||(['stop','restart'].includes(a)&&!d.running);
+}
+function actionButton(d,a,label,jobs){
+ const b=btn(label,async()=>{
+  if(busyDevices.has(d.id))return;
+  if(!confirm(a==='update'?'Atualizar '+d.label+' pelo GitHub?':label+' '+d.label+'?'))return;
+  busyDevices.add(d.id);
+  try{await rpc('cc_enqueue',{p_id:d.id,p_action:a});notice('Ação '+label.toLowerCase()+' registrada. Acompanhe o histórico.');await refresh();}
+  finally{busyDevices.delete(d.id);if(authorized&&lastData)render(lastData);}
+ },actionBlocked(d,a,jobs));
+ b.dataset.action=a;return b;
+}
+function monitorPanel(d){
+ const panel=text('section','','panel'),head=text('div','','monitor-head');
+ const copy=text('div','');copy.append(text('h2','Monitor de memória'),text('small','Amostras de RAM do aparelho • nesta sessão'));
+ const pct=ramPercent(d);head.append(copy,text('strong',pct===null?'—':pct+'%','monitor-value'));panel.append(head);
+ const rows=(samples.get(d.id)||[]).filter(s=>s.at>=Date.now()-1800000);
+ if(rows.length<2){panel.append(text('p','O gráfico será preenchido conforme novas amostras reais chegarem.','muted'));return panel;}
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+ svg.setAttribute('viewBox','0 0 340 130');svg.setAttribute('class','monitor-chart');svg.setAttribute('role','img');svg.setAttribute('aria-label','Histórico de uso de RAM do aparelho, em porcentagem');
+ function shape(tag,attrs,value){const el=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));if(value!=null)el.textContent=value;svg.append(el);return el;}
+ for(const p of [0,50,100]){const y=106-p*.92;shape('line',{x1:38,x2:330,y1:y,y2:y,class:'gridline'});shape('text',{x:0,y:y+4},p+'%');}
+ const span=Math.max(1,rows.at(-1).at-rows[0].at),x=s=>38+(s.at-rows[0].at)/span*292,y=s=>106-s.pct*.92;
+ shape('polyline',{points:rows.map(s=>x(s)+','+y(s)).join(' '),class:'series'});
+ const tail=rows.at(-1);shape('circle',{cx:x(tail),cy:y(tail),r:3,class:'chart-dot'});
+ shape('text',{x:38,y:125},new Date(rows[0].at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}));
+ shape('text',{x:330,y:125,'text-anchor':'end'},new Date(tail.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}));
+ panel.append(svg,text('p',rows.length+' amostras • até 30 minutos. O histórico é temporário e não é gravado no Supabase.','muted'));return panel;
+}
+function diagnosticPanel(d,v2,jobs){
+ const panel=text('section','','panel');panel.append(text('h2','Diagnóstico da instância'));
+ const live=online(d),pct=ramPercent(d),list=text('div','','diagnostic-list');
+ const checks=[
+ [live?'OK':'Atenção',live?'good':'warn','Agente',live?'Comunicação recente com o painel.':'Sem contato recente. Verifique o Termux e a internet.'],
+ [!live?'Indefinido':d.running?'OK':'Parado',live&&d.running?'good':'warn','Processo do bot',!live?'Estado atual não confirmado.':d.running?'Processo em execução.':'Use Ligar para iniciar o bot.'],
+ [live&&d.running&&d.whatsapp_state==='connected'?'OK':'Atenção',live&&d.running&&d.whatsapp_state==='connected'?'good':'warn','WhatsApp',!live||!d.running?'Conexão não confirmada.':d.whatsapp_state==='connected'?'Conexão informada pelo bot.':'Confira o terminal e a sessão do WhatsApp.'],
+ [v2&&d.bot_version?'OK':'Atenção',v2&&d.bot_version?'good':'warn','Métricas',v2&&d.bot_version?'Versão recebida do agente.':'Confira a migração 002 e reinicie o agente após atualizar o banco.'],
+ [pct===null?'Indefinido':pct>=90?'Alta':'OK',pct===null||pct>=90?'warn':'good','Memória',pct===null?'Nenhuma leitura disponível.':pct+'% da RAM total do aparelho.'],
+ [jobs.some(j=>['queued','running'].includes(j.state))?'Pendente':'OK',jobs.some(j=>['queued','running'].includes(j.state))?'warn':'good','Fila de ações',jobs.some(j=>['queued','running'].includes(j.state))?'Existe uma ação aguardando conclusão.':'Nenhuma ação pendente no histórico disponível.']
+ ];
+ for(const [label,kind,title,detail] of checks){const row=text('div','','diagnostic-row'),copy=text('div','');copy.append(text('strong',title),text('p',detail));row.append(pill(label,kind),copy);list.append(row);}
+ panel.append(list);return panel;
+}
+function operationRow(j,d,v2,jobs){
+ const row=text('div','','operation-row'),copy=text('div','');
+ copy.append(text('strong',actionLabels[j.action]||j.action),text('small',date(j.created_at)));
+ row.append(copy,pill(status[j.state]||j.state,j.state==='done'?'good':j.state==='failed'?'bad':'warn'));
+ if(v2&&j.state==='queued')row.append(btn('Cancelar',async()=>{if(!confirm('Cancelar ação na fila?'))return;const ok=await rpc('cc_cancel_job',{p_id:j.id});notice(ok?'Ação cancelada.':'A ação já saiu da fila.');await refresh();}));
+ if(['failed','expired'].includes(j.state)&&Object.hasOwn(actionLabels,j.action)){const b=actionButton(d,j.action,'Tentar novamente',jobs);row.append(b);}
+ return row;
+}
+function csvField(value){
+ let s=String(value??'');if(/^[\s\u0000-\u001f]*[=+\-@]/.test(s))s="'"+s;
+ return '"'+s.replace(/"/g,'""')+'"';
+}
+function exportHistory(data,id='all'){
+ const names=new Map((data.devices||[]).map(d=>[d.id,d.label]));
+ const rows=[['Aparelho','Ação','Estado','Criada em','Finalizada em'],...(data.jobs||[]).filter(j=>id==='all'||j.device_id===id).map(j=>[names.get(j.device_id)||'—',actionLabels[j.action]||j.action,status[j.state]||j.state,date(j.created_at),date(j.finished_at)])];
+ const blob=new Blob(['\ufeff'+rows.map(row=>row.map(csvField).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='vizzabot-historico.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function initExtraTools(){
+ const navNames={overview:'Início',devices:'Aparelhos',rentals:'Aluguéis',jobs:'Histórico'};
+ for(const b of document.querySelectorAll('#rail [data-view]'))b.append(text('span',navNames[b.dataset.view],'nav-label'));
+ const sort=document.createElement('select');sort.id='device-sort';sort.setAttribute('aria-label','Ordenar aparelhos');
+ for(const [v,l] of [['status','Online primeiro'],['ram','Maior uso de RAM'],['commands','Mais comandos'],['name','Nome A–Z']])sort.append(new Option(l,v));
+ sort.onchange=()=>{sortDevices=sort.value;if(lastData)render(lastData);};
+ $('device-filter').parentElement.append(sort);
+ const tools=text('div','','extra-tools'),device=document.createElement('select');device.id='job-device';device.setAttribute('aria-label','Filtrar histórico por aparelho');
+ device.onchange=()=>{jobDevice=device.value;if(lastData)render(lastData);};
+ tools.append(device,btn('Exportar CSV',()=>{if(lastData)exportHistory(lastData,jobDevice);}));
+ $('job-filter').parentElement.after(tools);
+}
+
 function restartPanel(d){
  const panel=text('section','','panel');panel.append(text('h2','Reinicialização programada'));
  if(!Object.hasOwn(d,'restart_mode')){panel.append(text('p','Execute a migração 003-restart-schedule.sql no Supabase para liberar esta função.','muted'));return panel;}
- panel.append(text('p','Próxima reinicialização: '+date(d.restart_next),'muted'));
+ const next=text('div','','schedule-next');next.append(text('small','Próxima reinicialização'),text('strong',date(d.restart_next)));panel.append(next);
  const mode=document.createElement('select');mode.setAttribute('aria-label','Modo de reinicialização');
  for(const [v,l] of [['off','Desativada'],['interval','Por intervalo'],['daily','Horário diário']])mode.append(new Option(l,v));
  mode.value=d.restart_mode;
@@ -132,11 +226,11 @@ function restartPanel(d){
   if(mode.value==='interval'&&(!Number.isInteger(n)||n<30||n>10080))throw Error('Intervalo entre 30 e 10080 minutos.');
   if(mode.value==='daily'&&!time.value)throw Error('Escolha um horário.');
   await rpc('cc_set_restart',{p_id:d.id,p_mode:mode.value,p_minutes:mode.value==='interval'?n:null,p_time:mode.value==='daily'?time.value:null});
-  notice('Agendamento salvo.');await refresh();
+  delete panel.dataset.dirty;notice('Agendamento salvo.');await refresh();
  },!d.enabled);save.className='primary';
  const form=text('div','','toolbar');form.append(mode,intervalLabel,timeLabel,save);panel.append(form,text('p','O agente deve estar online. Só reinicia bots ativos; horários perdidos não são recuperados.','muted'));
  // Preserve unsaved input during automatic refresh.
- form.addEventListener('input',()=>{panel.dataset.dirty='true';});save.addEventListener('click',()=>{delete panel.dataset.dirty;});
+ form.addEventListener('input',()=>{panel.dataset.dirty='true';});
  panel.dataset.scheduleDevice=d.id;return panel;
 }
 
@@ -147,7 +241,7 @@ function renderDeviceDetail(data){
  const live=online(d),v2=Number(data.schema_version)>=2;
  const jobs=(data.jobs||[]).filter(j=>j.device_id===d.id);
  const rentals=(data.rentals||[]).filter(r=>r.device_id===d.id);
- const head=text('div','','page-head');head.append(text('h1',d.label),text('span',!d.enabled?'Revogado':live?'● Agente online':'● Offline',live?'online':'offline'));root.append(head);
+ const head=text('div','','page-head detail-hero'),identity=text('div','','device-identity'),ic=text('div','','device-icon');ic.append(phoneIcon());identity.append(ic,text('h1',d.label));head.append(identity,pill(!d.enabled?'Revogado':live?'● Agente online':'● Offline',live?'good':'bad'));root.append(head);
  const panel=text('section','','panel'),grid=text('div','','metrics');
  const wa=!live?'Não verificado':!d.running?'Bot parado':({connected:'Conectado',connecting:'Conectando',disconnected:'Desconectado'}[d.whatsapp_state]||'Não informado');
  const known=v2&&live&&d.running&&['connected','connecting','disconnected'].includes(d.whatsapp_state);
@@ -160,12 +254,14 @@ function renderDeviceDetail(data){
  panel.append(text('p','RAM corresponde ao aparelho inteiro. Comandos e tempo ativo são da execução atual, não do histórico acumulado. Dados offline podem estar desatualizados.','muted'));
  if(!v2)panel.append(text('p','Execute a migração 002-management.sql no Supabase para habilitar métricas adicionais.','muted'));
  const actions=text('div','','actions'),pending=jobs.some(j=>['queued','running'].includes(j.state));
- for(const [a,label] of Object.entries(actionLabels))actions.append(btn(label,async()=>{if(!confirm(a==='update'?'Atualizar '+d.label+' pelo GitHub? O bot poderá ficar temporariamente indisponível.':label+' '+d.label+'?'))return;await rpc('cc_enqueue',{p_id:d.id,p_action:a});notice('Ação registrada.');await refresh();},!live||pending));
+ for(const [a,label] of Object.entries(actionLabels))actions.append(actionButton(d,a,label,jobs));
+ if(pending)panel.append(text('p','Uma ação está em andamento. Confira o histórico abaixo.','muted'));
  panel.append(actions);root.append(panel);
- root.append(draft?.dataset.scheduleDevice===d.id?draft:restartPanel(d));
- const history=text('section','','panel');history.append(text('h2','Histórico recente de ações'));
+ root.append(monitorPanel(d),diagnosticPanel(d,v2,jobs));
+ root.append(draft?.dataset.scheduleDevice===d.id&&d.enabled?draft:restartPanel(d));
+ const history=text('section','','panel');const historyHead=text('div','','section-head');historyHead.append(text('h2','Histórico recente de ações'),btn('Exportar CSV',()=>exportHistory(data,d.id)));history.append(historyHead);
  if(!jobs.length)history.append(text('p','Nenhuma ação no histórico disponível.','muted'));
- for(const j of jobs){const row=text('div','','health-alert');row.append(text('strong',actionLabels[j.action]||j.action),text('span',(status[j.state]||j.state)+' · '+date(j.created_at),'muted'));history.append(row);}
+ for(const j of jobs)history.append(operationRow(j,d,v2,jobs));
  history.append(text('p','Filtrado a partir do histórico global disponível.','muted'));root.append(history);
  const rental=text('section','','panel');rental.append(text('h2','Aluguéis vinculados'));
  if(!rentals.length)rental.append(text('p','Nenhum aluguel vinculado.','muted'));
@@ -177,6 +273,7 @@ function render(data){
  lastData=data;
  const v2=Number(data.schema_version)>=2;
  const devices=data.devices||[],jobs=data.jobs||[],rentals=data.rentals||[];
+ collectSamples(devices);
  const names=new Map(devices.map(d=>[d.id,d.label]));
  renderTopology(devices);renderHealth(devices,rentals,jobs,v2);
  $('online').textContent=devices.filter(online).length;
@@ -185,18 +282,20 @@ function render(data){
  $('pending').textContent=jobs.filter(j=>['queued','running'].includes(j.state)).length;
  const out=$('devices');out.replaceChildren();
  const selected=$('rental-device').value;$('rental-device').replaceChildren(new Option('Sem aparelho',''));
- for(const d of devices){
+ const sorted=[...devices].sort((a,b)=>sortDevices==='ram'?(ramPercent(b)??-1)-(ramPercent(a)??-1):sortDevices==='commands'?Number(b.commands_run||0)-Number(a.commands_run||0):sortDevices==='name'?a.label.localeCompare(b.label,'pt-BR'):Number(online(b)||false)-Number(online(a)||false)||a.label.localeCompare(b.label,'pt-BR'));
+ for(const d of sorted){
   if(d.enabled)$('rental-device').append(new Option(d.label,d.id));
   if(!deviceMatches(d))continue;
   const box=text('div','','device');box.id='device-'+d.id;
   const top=text('div','','device-top'),identity=text('div','','device-identity'),icon=text('div','','device-icon');icon.append(phoneIcon());identity.append(icon,text('h3',d.label));top.append(identity,text('span',!d.enabled?'Revogado':online(d)?'● Agente online · '+(d.running?'Bot ativo':'Bot parado'):'● Offline',online(d)?'online':'offline'));box.append(top);
+  const states=text('div','','device-status-line');states.append(pill(online(d)&&d.running?'Bot ativo':'Bot não ativo',online(d)&&d.running?'good':'warn'));if(online(d)&&d.running&&d.whatsapp_state==='connected')states.append(pill('WhatsApp conectado','good'));if(d.restart_mode&&d.restart_mode!=='off')states.append(pill('Reinício agendado'));box.append(states);
   const summary=text('p','Último contato: '+date(d.last_seen)+' · RAM do aparelho: '+d.ram_used_mb+' / '+d.ram_total_mb+' MB · Tempo do processo: ','muted');const clock=text('span',liveUptime(d));clock.dataset.liveUptime=d.id;summary.append(clock);box.append(summary);
   if(online(d)&&Number(d.ram_total_mb)>0)box.append(ramMeter(d));
   const waLabel=!online(d)?'Última sessão não verificada':!d.running?'Bot parado':({connected:'Conectado',connecting:'Conectando',disconnected:'Desconectado',unknown:'Não informado'}[d.whatsapp_state]||'Não informado');
   box.append(text('p','WhatsApp: '+waLabel+(d.whatsapp_suffix?' · final '+d.whatsapp_suffix:'')+(d.bot_version?' · Vizzabot '+d.bot_version:'')+(online(d)&&d.running&&d.whatsapp_state&&d.whatsapp_state!=='unknown'?' · '+Number(d.commands_run||0)+' comandos nesta execução':''),'muted'));
   const actions=text('div','','actions');
   const pending=jobs.some(j=>j.device_id===d.id&&['queued','running'].includes(j.state));
-  for(const [a,label] of Object.entries(actionLabels))actions.append(btn(label,async()=>{if(!confirm(a==='update'?'Atualizar '+d.label+' pelo GitHub? O bot poderá ficar temporariamente indisponível.':label+' '+d.label+'?'))return;await rpc('cc_enqueue',{p_id:d.id,p_action:a});notice('Ação registrada.');await refresh();},!online(d)||pending));
+  for(const [a,label] of Object.entries(actionLabels))actions.append(actionButton(d,a,label,jobs));
   if(v2)actions.append(btn('Renomear',async()=>{const label=prompt('Novo nome do aparelho',d.label)?.trim();if(!label||label.length>60)return;await rpc('cc_rename_device',{p_id:d.id,p_label:label});await refresh();}));
   if(d.enabled)actions.append(btn('Revogar acesso',async()=>{if(!confirm('Revogar este agente?'))return;await rpc('cc_revoke_device',{p_id:d.id});await refresh();}));
   const details=btn('Ver detalhes →',()=>openDevice(d.id));details.className='primary';actions.prepend(details);
@@ -211,8 +310,9 @@ function render(data){
   const tr=document.createElement('tr');for(const v of [r.label,names.get(r.device_id)||'—',date(r.expires_at),new Date(r.expires_at)>new Date()?'Vigente':'Vencido'])tr.append(text('td',v));
   const td=document.createElement('td');td.className='actions';if(v2)td.append(btn('Renovar',async()=>{const value=prompt('Novo vencimento (AAAA-MM-DD)');if(value===null)return;const expiry=validDate(value);if(!expiry)throw Error('Informe uma data futura válida.');await rpc('cc_renew_rental',{p_id:r.id,p_expires:expiry});await refresh();}));td.append(btn('Excluir',async()=>{if(!confirm('Excluir este registro de aluguel?'))return;await rpc('cc_remove_rental',{p_id:r.id});await refresh();}));tr.append(td);$('rentals').append(tr);
  }
+ const jf=$('job-device');if(jf){jf.replaceChildren(new Option('Todos os aparelhos','all'),...devices.map(d=>new Option(d.label,d.id)));if(jobDevice!=='all'&&!names.has(jobDevice))jobDevice='all';jf.value=jobDevice;}
  $('jobs').replaceChildren();
- for(const j of jobs){if($('job-filter').value!=='all'&&$('job-filter').value!==j.state)continue;const tr=document.createElement('tr');for(const v of [names.get(j.device_id)||'—',actionLabels[j.action]||j.action,status[j.state]||j.state,date(j.created_at)])tr.append(text('td',v));const td=document.createElement('td');if(v2&&j.state==='queued')td.append(btn('Cancelar',async()=>{if(!confirm('Cancelar ação ainda na fila?'))return;const ok=await rpc('cc_cancel_job',{p_id:j.id});notice(ok?'Ação cancelada.':'A ação já saiu da fila.');await refresh();}));tr.append(td);$('jobs').append(tr);}
+ for(const j of jobs){if(jobDevice!=='all'&&j.device_id!==jobDevice)continue;if($('job-filter').value!=='all'&&$('job-filter').value!==j.state)continue;const tr=document.createElement('tr');for(const v of [names.get(j.device_id)||'—',actionLabels[j.action]||j.action,status[j.state]||j.state,date(j.created_at)])tr.append(text('td',v));const td=document.createElement('td');if(v2&&j.state==='queued')td.append(btn('Cancelar',async()=>{if(!confirm('Cancelar ação ainda na fila?'))return;const ok=await rpc('cc_cancel_job',{p_id:j.id});notice(ok?'Ação cancelada.':'A ação já saiu da fila.');await refresh();}));tr.append(td);$('jobs').append(tr);}
 }
 async function refresh(){
  if(refreshing||!authorized)return;refreshing=true;const current=epoch;
@@ -240,6 +340,7 @@ try{
  $('rail-logout').onclick=()=>$('logout').click();
  $('refresh').onclick=()=>refresh();
  for(const id of ['device-search','device-filter','job-filter'])$(id).addEventListener(id==='device-search'?'input':'change',()=>{if(authorized&&lastData)render(lastData);});
+ initExtraTools();
  document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>view(b.dataset.view)));
  $('device-form').onsubmit=async e=>{e.preventDefault();if(!authorized)return;try{
   const d=await rpc('cc_register_device',{p_label:$('device-label').value.trim()});$('device-label').value='';
