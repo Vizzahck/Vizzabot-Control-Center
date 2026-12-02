@@ -27,7 +27,7 @@ async function start(){
  if(alive())return;
  version=String(JSON.parse(await readFile(join(dir,'package.json'),'utf8')).version||'');
  waState='unknown';waSuffix=null;commandsRun=0;
- const p=spawn(process.execPath,['src/index.js'],{cwd:dir,stdio:['inherit','inherit','inherit','ipc'],detached:process.platform!=='win32',env:{...process.env,VIZZABOT_CONTROL_METRICS:'1',VIZZABOT_CONTROL_SHARE_SUFFIX:config.shareWhatsAppSuffix===true?'1':'0'}});
+ const p=spawn(process.execPath,['src/index.js'],{cwd:dir,stdio:['inherit','inherit','inherit','ipc'],serialization:'advanced',detached:process.platform!=='win32',env:{...process.env,VIZZABOT_CONTROL_METRICS:'1',VIZZABOT_CONTROL_SHARE_SUFFIX:config.shareWhatsAppSuffix===true?'1':'0'}});
  p.on('message',m=>{if(child!==p||!m||typeof m!=='object')return;if(m.type==='vizzabot-control-state'&&['unknown','connecting','connected','disconnected'].includes(m.status)){waState=m.status;if(config.shareWhatsAppSuffix===true&&/^\d{4}$/.test(m.suffix||''))waSuffix=m.suffix;}else if(m.type==='vizzabot-control-command')commandsRun=Math.min(1000000000,commandsRun+1);});
  child=p;started=Date.now();
  p.on('exit',()=>{if(child===p)child=null;});
